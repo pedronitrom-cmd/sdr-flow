@@ -15,6 +15,7 @@ const IC = {
   msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   zap: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
+  back: '<path d="M19 12H5M11 18l-6-6 6-6"/>',
   skip: '<path d="M5 4l10 8-10 8V4zM19 5v14"/>',
   refresh: '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -26,7 +27,7 @@ const ic = (n, s = 20) => `<svg class="ic" width="${s}" height="${s}" viewBox="0
 
 let TOKEN = null;
 try { TOKEN = localStorage.getItem('sdrflow_token'); } catch (e) { /* sem storage */ }
-const S = { sel: new Set(), del: null, lote: '', lotes: [], user: null, config: {}, view: '', skip: [], msgs: [], tplId: null, varIdx: 0, waWait: 0, stats: null, fila: null, counts: null, periodo: 'hoje', timer: null, imp: null, users: null, mv: null, dupInfo: null, lf: { q: '', status: '', owner: '', lote: '', tent: '', tab: '', offset: 0 } };
+const S = { sel: new Set(), del: null, lote: '', lotes: [], user: null, config: {}, view: '', skip: [], hist: [], msgs: [], tplId: null, varIdx: 0, waWait: 0, stats: null, fila: null, counts: null, periodo: 'hoje', timer: null, imp: null, users: null, mv: null, dupInfo: null, lf: { q: '', status: '', owner: '', lote: '', tent: '', tab: '', offset: 0 } };
 const VIEWS = {};
 const ACT = {};
 
@@ -237,12 +238,12 @@ function pickMsg(rotate) {
 
 /* ---------- fila (SDR) ---------- */
 VIEWS.fila = (forceId) => loadFila(forceId);
-async function loadFila(forceId) {
+async function loadFila(forceId, voltando) {
   const stP = api('/stats/meu');
   let nx;
   if (forceId) {
     const r = await api('/leads/' + forceId);
-    nx = { lead: r.lead, historico: r.historico.slice(0, 8), motivo: 'manual' };
+    nx = { lead: r.lead, historico: r.historico.slice(0, 8), motivo: voltando ? 'voltou' : 'manual' };
   } else nx = await api('/fila/proxima?pular=' + S.skip.join(',') + '&lote=' + encodeURIComponent(S.lote));
   try { S.lotes = await api('/lotes'); } catch (e) { S.lotes = []; }
   S.stats = await stP;
@@ -277,16 +278,17 @@ function drawFila() {
       ${progRow('Ligações hoje', st.hoje.ligacoes, st.metas.ligacoes, 'g')}
       ${progRow('WhatsApp hoje', st.hoje.whatsapp, st.metas.whatsapp, 'w')}
     </div>`;
+  const voltar = `<button class="btn sec" data-act="back"${S.hist.length ? '' : ' disabled'}>${ic('back', 18)} Voltar</button>`;
   if (!f.lead) {
     m.innerHTML = head + `<div class="card empty" style="margin-top:14px"><div class="big">${ic('check', 34)}</div><h2>Fila zerada</h2>
       <p class="muted">Não há contatos novos nem retornos vencidos agora.${S.skip.length ? ' Alguns foram pulados nesta sessão.' : ''}</p>
-      ${S.skip.length ? '<button class="btn sec" data-act="unskip">Rever os pulados</button>' : ''}</div>`;
+      ${S.skip.length ? '<button class="btn sec" data-act="unskip">Rever os pulados</button>' : ''} ${S.hist.length ? voltar : ''}</div>`;
     return;
   }
   const l = f.lead;
   const motivo = f.motivo === 'followup'
     ? (l.followup_em < dayStart(new Date()) ? '<span class="chip bad">Retorno atrasado</span>' : '<span class="chip sun">Retorno de hoje</span>')
-    : f.motivo === 'novo' ? '<span class="chip blue">Contato novo</span>' : '<span class="chip">Aberto manualmente</span>';
+    : f.motivo === 'novo' ? '<span class="chip blue">Contato novo</span>' : f.motivo === 'voltou' ? '<span class="chip">Contato anterior</span>' : '<span class="chip">Aberto manualmente</span>';
   const lim = parseInt(S.config.wa_limite_dia) || 80;
   const resList = f.canal === 'whatsapp' ? RES_WA : RES_LIG;
   const pool = msgPool(l), tplOpts = pool.map((t) => `<option value="${t.id}" ${String(t.id) === String(S.tplId) ? 'selected' : ''}>${esc(t.titulo)}</option>`).join('');
@@ -322,7 +324,7 @@ function drawFila() {
     <label class="field"><span>Observação (opcional)</span><input type="text" data-bind="nota" value="${esc(f.nota)}" placeholder="Ex.: pediu para ligar depois das 18h"></label>
   </div>
   ${f.historico && f.historico.length ? `<div class="sec-title">Histórico</div><div class="card">${histHtml(f.historico)}</div>` : ''}
-  <div class="row savebar"><button class="btn sec" data-act="skip">${ic('skip', 18)} Pular</button><button class="btn grow" data-act="save">Salvar e próximo</button></div>`;
+  <div class="row savebar">${voltar}<button class="btn sec" data-act="skip">${ic('skip', 18)} Pular</button><button class="btn grow" data-act="save">Salvar e próximo</button></div>`;
   updateWa();
 }
 function updateWa() {
@@ -374,7 +376,16 @@ ACT.canal = (t) => {
   drawFila();
 };
 ACT.res = (t) => { S.fila.resultado = t.dataset.v; drawFila(); };
-ACT.skip = () => { S.skip.push(S.fila.lead.id); loadFila(); };
+const lembrar = (id) => { S.hist = S.hist.filter((x) => x !== id).concat(id).slice(-50); };
+ACT.skip = () => { lembrar(S.fila.lead.id); S.skip.push(S.fila.lead.id); loadFila(); };
+ACT.back = async (t) => {
+  const id = S.hist.pop();
+  if (!id) return;
+  t.disabled = true;
+  S.skip = S.skip.filter((x) => x !== id);
+  try { await loadFila(id, true); }
+  catch (e) { toast(e.message, true); await loadFila(); }
+};
 ACT.unskip = () => { S.skip = []; loadFila(); };
 ACT.save = async (t) => {
   const f = S.fila;
@@ -389,6 +400,7 @@ ACT.save = async (t) => {
     if (f.canal === 'whatsapp' && f.resultado === 'enviado') S.waWait = Date.now() + (parseInt(S.config.wa_intervalo_s) || 25) * 1000;
     toast(r.status === 'venda' ? 'Venda registrada. Parabéns!' : 'Salvo');
     S.skip = [];
+    lembrar(f.lead.id);
     await loadFila();
   } catch (e) { toast(e.message, true); t.disabled = false; }
 };
