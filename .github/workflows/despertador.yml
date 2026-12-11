@@ -1,0 +1,39 @@
+# Despertador do SDR Flow
+# O plano grátis do Render dorme após 15 minutos sem acesso e leva cerca de
+# 1 minuto para acordar. Este workflow chama /api/ping a cada 10 minutos e
+# espera até 2 minutos pela resposta, tentando de novo se o servidor ainda
+# estiver acordando. Só roda depois de entrar na main (agendamentos do GitHub
+# rodam apenas no branch principal). Também pode ser disparado à mão na aba Actions.
+name: Despertador SDR Flow
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: despertador
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Acordar e conferir o servidor
+        run: |
+          URL="https://sdr-flow.onrender.com/api/ping"
+          for tentativa in 1 2 3; do
+            echo "Tentativa $tentativa: $URL"
+            corpo=$(curl -sS --max-time 120 "$URL" || true)
+            echo "Resposta: $corpo"
+            if echo "$corpo" | grep -q '"ok":true'; then
+              echo "SDR Flow no ar."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "SDR Flow não respondeu depois de 3 tentativas."
+          exit 1
